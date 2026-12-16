@@ -456,6 +456,29 @@ body {
     border-left: 2px solid var(--primary-teal);
 }
 
+.source-page {
+    color: var(--primary-teal);
+    font-weight: 600;
+    margin-bottom: 0.2rem;
+}
+
+.source-excerpt {
+    line-height: 1.45;
+}
+
+/* Welcome message is static HTML: don't render template indentation */
+.intro-message .msg-text {
+    white-space: normal;
+}
+
+.intro-message .msg-text p {
+    margin: 0 0 0.75rem;
+}
+
+.intro-message .msg-text p:last-child {
+    margin-bottom: 0;
+}
+
 /* Typing indicator */
 .typing-indicator {
     display: none;

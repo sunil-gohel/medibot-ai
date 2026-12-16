@@ -81,7 +81,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const data = await response.json();
 
             if (response.ok && data.answer) {
-                appendMessage('bot', data.answer);
+                appendMessage('bot', data.answer, data.sources || []);
             } else {
                 appendMessage('bot', `⚠️ Error: ${data.error || 'Failed to receive answer from medical assistant.'}`);
             }
@@ -96,7 +96,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    function appendMessage(sender, text) {
+    function appendMessage(sender, text, sources = []) {
         const msgDiv = document.createElement('div');
         msgDiv.className = `message ${sender}-message`;
 
@@ -131,11 +131,27 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="msg-content">
                 ${headerHtml}
                 <div class="msg-text">${formattedContent}</div>
+                ${renderSources(sources)}
             </div>
         `;
 
         messagesContainer.appendChild(msgDiv);
         scrollToBottom();
+    }
+
+    function renderSources(sources) {
+        if (!Array.isArray(sources) || sources.length === 0) return '';
+        const pages = sources.map(s => escapeHtml(String(s.page))).join(', ');
+        const items = sources.map(s => `
+                <div class="source-item">
+                    <div class="source-page"><i class="fa-solid fa-book-medical"></i> Page ${escapeHtml(String(s.page))}${s.source ? ` · ${escapeHtml(String(s.source))}` : ''}</div>
+                    <div class="source-excerpt">${escapeHtml(String(s.excerpt || ''))}</div>
+                </div>`).join('');
+        return `
+            <details class="sources-box">
+                <summary>Sources: Page ${pages}</summary>
+                ${items}
+            </details>`;
     }
 
     function formatMarkdown(text) {

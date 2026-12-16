@@ -92,6 +92,35 @@ except Exception as e:
     logger.warning(f"RAG startup deferred or failed during import: {e}")
 
 
+def extract_sources(docs, excerpt_len=220):
+    """
+    Converts retrieved documents into citation entries: one per page, in retrieval order.
+    """
+    sources = []
+    seen_pages = set()
+    for doc in docs:
+        meta = getattr(doc, "metadata", {}) or {}
+        page = meta.get("page_label")
+        if page is None and meta.get("page") is not None:
+            try:
+                page = int(float(meta["page"])) + 1
+            except (TypeError, ValueError):
+                page = meta["page"]
+        page = str(page) if page is not None else "?"
+        if page in seen_pages:
+            continue
+        seen_pages.add(page)
+
+        text = " ".join((getattr(doc, "page_content", "") or "").split())
+        excerpt = text[:excerpt_len] + ("…" if len(text) > excerpt_len else "")
+        sources.append({
+            "page": page,
+            "source": os.path.basename(str(meta.get("source", ""))),
+            "excerpt": excerpt,
+        })
+    return sources
+
+
 @app.route("/")
 def index():
     logger.info("Serving chat interface homepage.")
@@ -129,11 +158,14 @@ def chat():
         response = rag_chain.invoke({"input": user_input})
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
 
+        sources = extract_sources(response.get("context", []))
+
         elapsed = round(time.time() - start_time, 2)
         logger.info(f"Query answered successfully in {elapsed}s.")
 
         return jsonify({
             "answer": answer,
+            "sources": sources,
             "response_time": elapsed
         })
     except Exception as e:
