@@ -86,6 +86,20 @@ HUGGINGFACEHUB_API_TOKEN="your-huggingface-token"
 - Groq: [console.groq.com](https://console.groq.com)
 - HuggingFace: [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) (needed unless you install `sentence-transformers` for local embeddings)
 
+### 4. (Optional) Local embeddings — no HuggingFace token needed
+To generate embeddings on your own machine instead of the HuggingFace Inference API (free, no API credits), install `sentence-transformers`:
+```bash
+pip install sentence-transformers
+# or install everything at once:
+pip install -r requirements-local.txt
+```
+When `sentence-transformers` is installed, the app uses local embeddings automatically and `HUGGINGFACEHUB_API_TOKEN` is not required. Note that it pulls in PyTorch (~1 GB), so skip it on small servers such as Render's 512 MB free tier.
+
+To force the HuggingFace Inference API even when `sentence-transformers` is installed, add this to `.env`:
+```env
+EMBEDDINGS_MODE=api
+```
+
 ---
 
 ## 🚀 Run

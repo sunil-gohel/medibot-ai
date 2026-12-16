@@ -66,6 +66,16 @@ def download_hugging_face_embeddings(model_name: str = "sentence-transformers/al
     """
     hf_token = os.getenv("HUGGINGFACEHUB_API_TOKEN") or os.getenv("HF_TOKEN")
 
+    # Prefer local embeddings when sentence-transformers is installed (free, no API credits).
+    # Set EMBEDDINGS_MODE=api to force the Hugging Face Inference API instead.
+    try:
+        import importlib.util
+        local_available = importlib.util.find_spec("sentence_transformers") is not None
+    except Exception:
+        local_available = False
+    if local_available and os.getenv("EMBEDDINGS_MODE", "").lower() != "api":
+        hf_token = None
+
     if hf_token:
         logger.info(f"Using Hugging Face Inference Endpoint for '{model_name}' (low memory mode).")
         try:
