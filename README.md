@@ -1,5 +1,9 @@
 # MediBot AI — Medical RAG Chatbot
 
+**Live Demo: https://medibot-ai-txif.onrender.com**
+
+> Hosted on Render's free tier, which sleeps when idle. The first visit after a while can take ~50 seconds to wake up; after that it responds normally.
+
 An intelligent medical assistant web app built with **Flask**, **LangChain**, **HuggingFace Embeddings**, **Pinecone** and **Groq LLM**. It uses **Retrieval-Augmented Generation (RAG)** to answer clinical questions grounded in medical textbook content, with transparent source citations.
 
 ## 🌟 Features
