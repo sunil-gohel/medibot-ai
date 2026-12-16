@@ -14,7 +14,7 @@ except ImportError:
     from langchain_classic.chains import create_retrieval_chain
 
 from src.helper import download_hugging_face_embeddings
-from src.prompt import system_prompt
+from src.prompt import system_prompt, NOT_FOUND_MESSAGE
 from src.logger import logger
 from src.exception import MedicalBotException
 
@@ -158,7 +158,11 @@ def chat():
         response = rag_chain.invoke({"input": user_input})
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
 
-        sources = extract_sources(response.get("context", []))
+        # No citations when the answer isn't in the book: the retrieved pages are unrelated.
+        if NOT_FOUND_MESSAGE.rstrip(".").lower() in answer.lower():
+            sources = []
+        else:
+            sources = extract_sources(response.get("context", []))
 
         elapsed = round(time.time() - start_time, 2)
         logger.info(f"Query answered successfully in {elapsed}s.")

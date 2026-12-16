@@ -60,6 +60,7 @@ def main():
     parser = argparse.ArgumentParser(description="Ingest Medical Book PDF into Pinecone Vector Database")
     parser.add_argument("--data-path", type=str, default="dataset/Medical_book.pdf", help="Path to PDF file or directory")
     parser.add_argument("--max-pages", type=int, default=50, help="Maximum pages to ingest (0 for all pages)")
+    parser.add_argument("--start-page", type=int, default=0, help="Skip pages before this 0-based index (e.g. 50 to continue after --max-pages 50)")
     parser.add_argument("--chunk-size", type=int, default=500, help="Chunk size for text splitter")
     parser.add_argument("--chunk-overlap", type=int, default=20, help="Chunk overlap for text splitter")
     args = parser.parse_args()
@@ -81,6 +82,10 @@ def main():
         if args.max_pages > 0 and total_pages > args.max_pages:
             logger.info(f"Subsetting to first {args.max_pages} pages for fast indexing.")
             extracted_data = extracted_data[:args.max_pages]
+
+        if args.start_page > 0:
+            logger.info(f"Skipping the first {args.start_page} pages (already indexed).")
+            extracted_data = extracted_data[args.start_page:]
 
         # Step 3: Chunk Documents
         logger.info(f"Splitting documents into chunks (size={args.chunk_size}, overlap={args.chunk_overlap})...")

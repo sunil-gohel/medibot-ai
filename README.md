@@ -111,7 +111,11 @@ python store_index.py --max-pages 50
 
 # All pages
 python store_index.py --max-pages 0
+
+# Continue after an earlier partial run (e.g. after --max-pages 50), without duplicating vectors
+python store_index.py --max-pages 0 --start-page 50
 ```
+> Each run adds new vectors, so re-running over pages that are already indexed creates duplicates.
 
 ### Step 2: Start the Flask app
 ```bash
