@@ -1,9 +1,11 @@
 import os
+import re
 import sys
 import time
 from flask import Flask, render_template, jsonify, request
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
+from groq import RateLimitError
 from langchain_pinecone import PineconeVectorStore
 from langchain_core.prompts import ChatPromptTemplate
 try:
@@ -61,7 +63,7 @@ def init_rag_system():
         )
         retriever = vectorstore.as_retriever(
             search_type="similarity",
-            search_kwargs={"k": 3}
+            search_kwargs={"k": 5}
         )
 
         logger.info(f"Initializing Groq LLM ({MODEL_NAME})...")
@@ -69,7 +71,8 @@ def init_rag_system():
             groq_api_key=GROQ_API_KEY,
             model_name="qwen/qwen3.8-27b",
             temperature=0.3,
-            max_tokens=600
+            max_tokens=600,
+            max_retries=4  # Groq free tier has a low tokens-per-minute limit; retry 429s with backoff
         )
 
         prompt = ChatPromptTemplate.from_messages([
@@ -90,6 +93,31 @@ try:
     init_rag_system()
 except Exception as e:
     logger.warning(f"RAG startup deferred or failed during import: {e}")
+
+
+_META_OPENER = re.compile(
+    r"^\s*(?:based on|according to|from)\s+(?:the\s+)?(?:provided|given|available|reference)\b[^:\n]*?[,:]\s*"
+    r"(?:here\s+is[^:\n]*:\s*)?",
+    re.IGNORECASE,
+)
+
+
+_META_REFERENCE = re.compile(
+    r"\bthe (?:provided|given|available) (?:reference material|reference|medical knowledge|medical reference|information|text|context)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_meta_opener(answer: str) -> str:
+    """
+    Removes a leading 'Based on the provided ...,' phrase that the model sometimes adds despite the prompt,
+    and refers to the source as 'the book' instead of 'the provided reference material'.
+    """
+    cleaned = _META_OPENER.sub("", answer, count=1)
+    cleaned = _META_REFERENCE.sub(lambda m: "The book" if m.group(0)[0] == "T" else "the book", cleaned)
+    if cleaned and cleaned != answer:
+        cleaned = cleaned[0].upper() + cleaned[1:]
+    return cleaned or answer
 
 
 def extract_sources(docs, excerpt_len=220):
@@ -157,6 +185,7 @@ def chat():
     try:
         response = rag_chain.invoke({"input": user_input})
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
+        answer = strip_meta_opener(answer)
 
         # No citations when the answer isn't in the book: the retrieved pages are unrelated.
         if NOT_FOUND_MESSAGE.rstrip(".").lower() in answer.lower():
@@ -172,11 +201,15 @@ def chat():
             "sources": sources,
             "response_time": elapsed
         })
+    except RateLimitError as e:
+        elapsed = round(time.time() - start_time, 2)
+        logger.warning(f"Groq rate limit hit after {elapsed}s: {str(e)}")
+        return jsonify({"error": "Too many questions in a short time. Please wait a few seconds and try again."}), 429
     except Exception as e:
         elapsed = round(time.time() - start_time, 2)
         logger.error(f"Error during RAG inference after {elapsed}s: {str(e)}")
         exc = MedicalBotException(e, sys)
-        return jsonify({"error": "An error occurred while analyzing the clinical literature. Please try again."}), 500
+        return jsonify({"error": "An error occurred while searching the reference book. Please try again."}), 500
 
 
 @app.route("/api/status", methods=["GET"])

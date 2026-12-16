@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MediBot AI - Medical Knowledge Assistant</title>
-    <meta name="description" content="AI-powered medical assistant providing evidence-based healthcare guidance and symptom information.">
+    <meta name="description" content="Medical RAG chatbot that answers from the Gale Encyclopedia of Medicine, Vol. 1 (A–B), with page citations.">
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,31 +24,35 @@
                 </div>
                 <div class="brand-info">
                     <h2>MediBot AI</h2>
-                    <span class="badge"><i class="fa-solid fa-circle-check"></i> Clinical Assistant</span>
+                    <span class="badge"><i class="fa-solid fa-book-medical"></i> Medical RAG Assistant</span>
                 </div>
             </div>
 
             <div class="system-status-card">
                 <div class="status-header">
                     <span class="status-dot"></span>
-                    <span class="status-title">Clinical Assistant Active</span>
+                    <span class="status-title">Assistant Online</span>
                 </div>
                 <div class="status-details">
                     <div class="status-item">
-                        <span class="label">Service:</span>
-                        <span class="val">Health Triage & Guidance</span>
+                        <span class="label">Book:</span>
+                        <span class="val">Gale Encyclopedia of Medicine</span>
                     </div>
                     <div class="status-item">
-                        <span class="label">Reference:</span>
-                        <span class="val">Verified Medical Literature</span>
+                        <span class="label">Volume:</span>
+                        <span class="val">1 of 5</span>
                     </div>
                     <div class="status-item">
-                        <span class="label">Availability:</span>
-                        <span class="val">24/7 Virtual Support</span>
+                        <span class="label">Topics covered:</span>
+                        <span class="val">A–B</span>
                     </div>
                     <div class="status-item">
-                        <span class="label">Response Mode:</span>
-                        <span class="val">Evidence-Based</span>
+                        <span class="label">Indexed:</span>
+                        <span class="val">5,858 chunks</span>
+                    </div>
+                    <div class="status-item">
+                        <span class="label">Answers from:</span>
+                        <span class="val">This book only</span>
                     </div>
                 </div>
             </div>
@@ -56,17 +60,23 @@
             <div class="sidebar-section">
                 <h3>Quick Inquiries</h3>
                 <div class="starter-prompts">
-                    <button class="prompt-chip" data-query="What are the symptoms and causes of hypertension?">
-                        <i class="fa-solid fa-stethoscope"></i> Symptoms of Hypertension
+                    <button class="prompt-chip" data-query="What is asthma and how is it treated?">
+                        <i class="fa-solid fa-lungs"></i> Asthma
                     </button>
-                    <button class="prompt-chip" data-query="How is bronchial asthma diagnosed and treated?">
-                        <i class="fa-solid fa-lungs"></i> Asthma Diagnosis & Care
+                    <button class="prompt-chip" data-query="What is acne and how is it treated?">
+                        <i class="fa-solid fa-face-smile"></i> Acne
                     </button>
-                    <button class="prompt-chip" data-query="What are common signs of Type 2 Diabetes?">
-                        <i class="fa-solid fa-droplet"></i> Signs of Type 2 Diabetes
+                    <button class="prompt-chip" data-query="What are the symptoms and causes of anemia?">
+                        <i class="fa-solid fa-droplet"></i> Anemia
                     </button>
-                    <button class="prompt-chip" data-query="What immediate first aid is recommended for heat stroke?">
-                        <i class="fa-solid fa-kit-medical"></i> Heat Stroke First Aid
+                    <button class="prompt-chip" data-query="What are allergies and what are their common symptoms?">
+                        <i class="fa-solid fa-head-side-cough"></i> Allergies
+                    </button>
+                    <button class="prompt-chip" data-query="What is bronchitis and how is it treated?">
+                        <i class="fa-solid fa-lungs-virus"></i> Bronchitis
+                    </button>
+                    <button class="prompt-chip" data-query="What is the first aid and treatment for burns?">
+                        <i class="fa-solid fa-fire"></i> Burns
                     </button>
                 </div>
             </div>
@@ -76,7 +86,7 @@
                     <i class="fa-solid fa-trash-can"></i> Clear Conversation
                 </button>
                 <div class="disclaimer-mini">
-                    <i class="fa-solid fa-shield-halved"></i> For informational guidance only. Not a substitute for clinical advice.
+                    <i class="fa-solid fa-shield-halved"></i> For general information only. Not a substitute for medical advice.
                 </div>
             </div>
         </aside>
@@ -91,16 +101,16 @@
                     </button>
                     <div class="header-titles">
                         <h1>Medical Knowledge Assistant</h1>
-                        <p>Evidence-based clinical literature & health guidance</p>
+                        <p>Answers from a medical reference book, with page citations</p>
                     </div>
                 </div>
                 <div class="header-right">
                     <div class="header-status-group">
-                        <div class="verified-indicator">
-                            <i class="fa-solid fa-circle-check"></i> Verified Clinical AI
+                        <div class="source-indicator">
+                            <i class="fa-solid fa-book-medical"></i> Source: Gale Encyclopedia of Medicine, Vol. 1 (A–B)
                         </div>
                         <div class="emergency-badge">
-                            <i class="fa-solid fa-triangle-exclamation"></i> Emergency: <span>Call 911 / 112</span>
+                            <i class="fa-solid fa-triangle-exclamation"></i> Emergency: <span>112 / Ambulance 108</span>
                         </div>
                     </div>
                 </div>
@@ -119,12 +129,13 @@
                         </div>
                         <div class="msg-text">
                             <p>Hello! I am <strong>MediBot</strong>, your personal healthcare assistant.</p>
-                            <p>I provide clear, evidence-based answers to your questions about medical symptoms, conditions, medications, and general wellness based on peer-reviewed clinical literature.</p>
+                            <p>I answer questions about medical conditions, symptoms, tests and treatments using the <em>Gale Encyclopedia of Medicine</em>, and show the book pages each answer comes from.</p>
+                            <p>Currently covers topics A–B. More volumes coming soon.</p>
                             <p>How can I assist you with your health inquiry today?</p>
                         </div>
                         <div class="disclaimer-alert">
                             <i class="fa-solid fa-circle-exclamation"></i>
-                            <span>Always consult a certified healthcare professional for formal diagnosis, prescriptions, and emergencies.</span>
+                            <span>Always consult a qualified doctor for diagnosis, prescriptions and emergencies.</span>
                         </div>
                     </div>
                 </div>
@@ -135,7 +146,7 @@
                 <div class="dot"></div>
                 <div class="dot"></div>
                 <div class="dot"></div>
-                <span>Consulting verified medical literature...</span>
+                <span>Searching the reference book...</span>
             </div>
 
             <!-- Input Form -->
@@ -154,7 +165,7 @@
                     </div>
                 </form>
                 <div class="input-disclaimer">
-                    MediBot provides medical insights for informational purposes only. Always consult a physician for clinical diagnosis and emergency care.
+                    MediBot is for general information only and answers from one reference book. Always consult a doctor for diagnosis and emergency care.
                 </div>
             </footer>
         </main>
