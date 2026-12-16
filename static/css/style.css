@@ -472,40 +472,6 @@ body {
     line-height: 1.4;
 }
 
-.sources-box {
-    margin-top: 0.6rem;
-    border-top: 1px solid var(--border-subtle);
-    padding-top: 0.6rem;
-}
-
-.sources-box summary {
-    font-size: 0.75rem;
-    color: var(--primary-teal);
-    cursor: pointer;
-    user-select: none;
-    outline: none;
-}
-
-.source-item {
-    font-size: 0.72rem;
-    color: var(--text-secondary);
-    background: rgba(0, 0, 0, 0.2);
-    padding: 0.4rem 0.6rem;
-    border-radius: 4px;
-    margin-top: 0.4rem;
-    border-left: 2px solid var(--primary-teal);
-}
-
-.source-page {
-    color: var(--primary-teal);
-    font-weight: 600;
-    margin-bottom: 0.2rem;
-}
-
-.source-excerpt {
-    line-height: 1.45;
-}
-
 /* Welcome message is static HTML: don't render template indentation */
 .intro-message .msg-text {
     white-space: normal;
@@ -671,10 +637,29 @@ body {
     to { visibility: hidden; }
 }
 
-/* Recent chats */
-.sidebar {
-    overflow-y: auto;
+/* Sidebar always fills the screen height and scrolls inside itself,
+   so its background never ends halfway when the chat gets long. */
+html {
+    height: 100%;
+    overflow: hidden;
 }
+
+.sidebar {
+    flex-shrink: 0;
+    align-self: stretch;
+    height: 100vh;
+    height: var(--app-height, 100dvh);
+    max-height: var(--app-height, 100dvh);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+}
+
+.sidebar > * {
+    flex-shrink: 0;
+}
+
+/* Recent chats */
 
 .section-head {
     display: flex;
@@ -778,7 +763,6 @@ body {
     display: none;
 }
 
-.source-item,
 .disclaimer-alert span {
     overflow-wrap: anywhere;
 }

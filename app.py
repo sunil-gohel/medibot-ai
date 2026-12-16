@@ -17,7 +17,7 @@ except ImportError:
     from langchain_classic.chains import create_retrieval_chain
 
 from src.helper import download_hugging_face_embeddings
-from src.prompt import system_prompt, condense_question_prompt, NOT_FOUND_MESSAGE, CLARIFY_MESSAGE
+from src.prompt import system_prompt, condense_question_prompt, NOT_FOUND_MESSAGE
 from src.logger import logger
 from src.exception import MedicalBotException
 
@@ -257,45 +257,6 @@ def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def is_uncited_answer(answer: str) -> bool:
-    """
-    True for answers that must not show citations: 'not in the book' refusals and clarification questions.
-    The retrieved pages are unrelated to those answers.
-    """
-    text = answer.lower()
-    markers = (NOT_FOUND_MESSAGE, CLARIFY_MESSAGE.split("?")[0])
-    return any(m.rstrip(".?").lower() in text for m in markers)
-
-
-def extract_sources(docs, excerpt_len=220):
-    """
-    Converts retrieved documents into citation entries: one per page, in retrieval order.
-    """
-    sources = []
-    seen_pages = set()
-    for doc in docs:
-        meta = getattr(doc, "metadata", {}) or {}
-        page = meta.get("page_label")
-        if page is None and meta.get("page") is not None:
-            try:
-                page = int(float(meta["page"])) + 1
-            except (TypeError, ValueError):
-                page = meta["page"]
-        page = str(page) if page is not None else "?"
-        if page in seen_pages:
-            continue
-        seen_pages.add(page)
-
-        text = " ".join((getattr(doc, "page_content", "") or "").split())
-        excerpt = text[:excerpt_len] + ("…" if len(text) > excerpt_len else "")
-        sources.append({
-            "page": page,
-            "source": os.path.basename(str(meta.get("source", ""))),
-            "excerpt": excerpt,
-        })
-    return sources
-
-
 @app.route("/")
 def index():
     logger.info("Serving chat interface homepage.")
@@ -337,18 +298,11 @@ def chat():
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
         answer = strip_meta_opener(answer)
 
-        # No citations for refusals or clarification questions: the retrieved pages are unrelated.
-        if is_uncited_answer(answer):
-            sources = []
-        else:
-            sources = extract_sources(response.get("context", []))
-
         elapsed = round(time.time() - start_time, 2)
         logger.info(f"Query answered successfully in {elapsed}s.")
 
         return jsonify({
             "answer": answer,
-            "sources": sources,
             "standalone_question": question,
             "response_time": elapsed
         })
@@ -367,7 +321,7 @@ def chat():
 def stream_chat():
     """
     Streams the answer as Server-Sent Events.
-    Events: 'token' {text}, then 'sources' {sources}, then 'done' {answer, response_time};
+    Events: 'token' {text} (repeated), then 'done' {answer, standalone_question, response_time};
     or 'error' {error} if something fails.
     """
     global rag_chain
@@ -390,12 +344,9 @@ def stream_chat():
 
     def generate():
         cleaner = StreamCleaner()
-        context_docs = []
         try:
             question = make_standalone_question(user_input, history)
             for chunk in rag_chain.stream({"input": question}):
-                if "context" in chunk:
-                    context_docs = chunk["context"]
                 token = chunk.get("answer")
                 if token:
                     out = cleaner.feed(token)
@@ -406,12 +357,6 @@ def stream_chat():
                 yield sse("token", {"text": tail})
 
             answer = cleaner.sent.strip() or NOT_FOUND_MESSAGE
-            # Same rule as /get: no citations for refusals or clarification questions.
-            if is_uncited_answer(answer):
-                sources = []
-            else:
-                sources = extract_sources(context_docs)
-            yield sse("sources", {"sources": sources})
 
             elapsed = round(time.time() - start_time, 2)
             logger.info(f"Streaming query answered in {elapsed}s.")

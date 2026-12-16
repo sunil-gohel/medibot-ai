@@ -4,7 +4,7 @@
 
 > Hosted on Render's free tier, which sleeps when idle. The first visit after a while can take ~50 seconds to wake up; after that it responds normally.
 
-An intelligent medical assistant web app built with **Flask**, **LangChain**, **HuggingFace Embeddings**, **Pinecone** and **Groq LLM**. It uses **Retrieval-Augmented Generation (RAG)** to answer clinical questions grounded in medical textbook content, with transparent source citations.
+An intelligent medical assistant web app built with **Flask**, **LangChain**, **HuggingFace Embeddings**, **Pinecone** and **Groq LLM**. It uses **Retrieval-Augmented Generation (RAG)** to answer clinical questions grounded in medical textbook content.
 
 ## 🌟 Features
 
@@ -13,7 +13,6 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
 - **Pinecone vector store**: Serverless Pinecone index (`medical-chatbot`) for low-latency cosine similarity search.
 - **Groq LLM reasoning**: Fast clinical responses via Groq's inference engine.
 - **Grounded answers**: Responses stick to retrieved context, with automatic medical safety disclaimers.
-- **Source citations**: Shows referenced pages and book excerpts for verification.
 - **Follow-up questions**: Understands follow-ups such as "uska ilaaj kya hai?" using the last few messages.
 - **Modern web UI**: Dark-mode interface with streaming answers, saved recent chats, and starter question chips.
 
@@ -35,7 +34,7 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
             │
             ▲ (Cosine Similarity Search)
             │
-[ User Query via Flask UI ] ──► [ LangChain Retrieval Chain ] ──► [ Groq LLM ] ──► [ Answer + Citations ]
+[ User Query via Flask UI ] ──► [ LangChain Retrieval Chain ] ──► [ Groq LLM ] ──► [ Answer ]
 ```
 
 ---
@@ -155,8 +154,8 @@ Set `PINECONE_API_KEY` and `GROQ_API_KEY` in the service's **Environment** setti
 | Endpoint | Method | Description |
 | :--- | :--- | :--- |
 | `/` | `GET` | Renders the chat interface. |
-| `/get` | `POST` | RAG endpoint. Accepts JSON `{"msg": "query"}` or form data. Returns `{ "answer": "...", "sources": [...] }`. |
-| `/stream` | `POST` | Streaming RAG endpoint used by the web UI. Accepts JSON `{"msg": "query"}` and responds with Server-Sent Events: `token` `{text}` (repeated), then `sources` `{sources}`, then `done` `{answer, response_time}`; or `error` `{error}` (e.g. Groq rate limit). |
+| `/get` | `POST` | RAG endpoint. Accepts JSON `{"msg": "query"}` or form data. Returns `{ "answer": "...", "standalone_question": "...", "response_time": 1.23 }`. |
+| `/stream` | `POST` | Streaming RAG endpoint used by the web UI. Accepts JSON `{"msg": "query"}` and responds with Server-Sent Events: `token` `{text}` (repeated), then `done` `{answer, standalone_question, response_time}`; or `error` `{error}` (e.g. Groq rate limit). |
 
 Both `/get` (JSON) and `/stream` accept an optional `history` list of recent messages, e.g. `{"msg": "uska ilaaj kya hai?", "history": [{"role": "user", "content": "What is asthma?"}, {"role": "assistant", "content": "Asthma is..."}]}`. The last 4 messages are used to rewrite a follow-up into a standalone question (returned as `standalone_question`) before searching the book. The web UI keeps chats in the browser's `localStorage`.
 | `/api/status` | `GET` | Health check: status, active index and model. |

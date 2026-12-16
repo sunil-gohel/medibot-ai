@@ -29,7 +29,22 @@ document.addEventListener('DOMContentLoaded', () => {
     function loadChats() {
         try {
             const data = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
-            return Array.isArray(data) ? data.filter(c => c && c.id && Array.isArray(c.messages) && c.messages.length) : [];
+            if (!Array.isArray(data)) return [];
+            const valid = data.filter(c => c && c.id && Array.isArray(c.messages) && c.messages.length);
+            // Older versions saved page citations with each answer; drop them so they are never shown.
+            let migrated = false;
+            for (const c of valid) {
+                c.messages = c.messages.map(m => {
+                    if (!('sources' in m)) return m;
+                    migrated = true;
+                    const { sources, ...rest } = m;
+                    return rest;
+                });
+            }
+            if (migrated) {
+                try { localStorage.setItem(STORE_KEY, JSON.stringify(valid)); } catch (_) {}
+            }
+            return valid;
         } catch (_) {
             return [];
         }
@@ -55,9 +70,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let chats = loadChats();
     let currentChat = chats.find(c => c.id === localStorage.getItem(CURRENT_KEY)) || newChat();
 
-    function recordMessage(chat, role, content, sources = []) {
+    function recordMessage(chat, role, content) {
         const now = Date.now();
-        chat.messages.push({ role, content, sources, time: now });
+        chat.messages.push({ role, content, time: now });
         if (!chat.title && role === 'user') chat.title = content.length > 48 ? content.slice(0, 48).trim() + '…' : content;
         chat.updatedAt = now;
         if (!chats.includes(chat)) chats.unshift(chat);
@@ -99,7 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentChat = chat;
         clearMessagesUI();
         for (const m of chat.messages) {
-            appendMessage(m.role === 'user' ? 'user' : 'bot', m.content, m.sources || [], m.time);
+            appendMessage(m.role === 'user' ? 'user' : 'bot', m.content, m.time);
         }
         localStorage.setItem(CURRENT_KEY, chat.id);
         renderRecentChats();
@@ -229,7 +244,6 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             let answerText = '';
-            let answerSources = [];
             let gotError = false;
             let renderQueued = false;
 
@@ -251,14 +265,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         renderQueued = true;
                         requestAnimationFrame(render);
                     }
-                } else if (event === 'sources') {
-                    answerSources = data.sources || [];
-                    if (botMsg) botMsg.setSources(answerSources);
                 } else if (event === 'done') {
                     if (!botMsg) botMsg = appendMessage('bot', '');
                     answerText = data.answer || answerText;
                     botMsg.text.innerHTML = formatMarkdown(answerText);
-                    recordMessage(chat, 'assistant', answerText, answerSources);
+                    recordMessage(chat, 'assistant', answerText);
                 } else if (event === 'error') {
                     gotError = true;
                     typingIndicator.classList.remove('active');
@@ -316,7 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (buffer.trim()) dispatch(buffer);
     }
 
-    function appendMessage(sender, text, sources = [], time = null) {
+    function appendMessage(sender, text, time = null) {
         const msgDiv = document.createElement('div');
         msgDiv.className = `message ${sender}-message`;
 
@@ -351,38 +362,16 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="msg-content">
                 ${headerHtml}
                 <div class="msg-text">${formattedContent}</div>
-                ${renderSources(sources)}
             </div>
         `;
 
         messagesContainer.appendChild(msgDiv);
         scrollToBottom();
 
-        const contentDiv = msgDiv.querySelector('.msg-content');
         return {
             el: msgDiv,
             text: msgDiv.querySelector('.msg-text'),
-            setSources(list) {
-                const old = contentDiv.querySelector('.sources-box');
-                if (old) old.remove();
-                contentDiv.insertAdjacentHTML('beforeend', renderSources(list));
-            }
         };
-    }
-
-    function renderSources(sources) {
-        if (!Array.isArray(sources) || sources.length === 0) return '';
-        const pages = sources.map(s => escapeHtml(String(s.page))).join(', ');
-        const items = sources.map(s => `
-                <div class="source-item">
-                    <div class="source-page"><i class="fa-solid fa-book-medical"></i> Page ${escapeHtml(String(s.page))}${s.source ? ` · ${escapeHtml(String(s.source))}` : ''}</div>
-                    <div class="source-excerpt">${escapeHtml(String(s.excerpt || ''))}</div>
-                </div>`).join('');
-        return `
-            <details class="sources-box">
-                <summary>Sources: Page ${pages}</summary>
-                ${items}
-            </details>`;
     }
 
     function formatMarkdown(text, streaming = false) {
