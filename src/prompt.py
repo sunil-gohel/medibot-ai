@@ -19,3 +19,15 @@ system_prompt = (
     f"each one: \"{ALT_THERAPY_NOTE}\"\n\n"
     "Reference Medical Knowledge:\n{context}"
 )
+
+# Rewrites a follow-up question into a standalone one so retrieval works without the chat history.
+condense_question_prompt = (
+    "You rewrite follow-up questions for a medical reference search engine.\n"
+    "Given the recent conversation and the user's latest message, write ONE standalone question in English "
+    "that can be understood without the conversation. Replace pronouns and references such as 'it', 'that', "
+    "'this disease', 'uska', 'iska', 'woh' with the actual condition, symptom, or treatment they refer to. "
+    "Translate Hindi or Hinglish into English. Keep the user's intent; do not answer the question, add facts, "
+    "or add extra questions. If the latest message is already standalone, or is unrelated to the conversation, "
+    "return it unchanged (translated to English if needed).\n"
+    "Output only the rewritten question, with no quotes, labels, or explanation."
+)

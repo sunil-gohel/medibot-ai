@@ -8,6 +8,116 @@ document.addEventListener('DOMContentLoaded', () => {
     const mobileToggleBtn = document.getElementById('mobileToggleBtn');
     const sidebar = document.getElementById('sidebar');
     const promptChips = document.querySelectorAll('.prompt-chip');
+    const newChatBtn = document.getElementById('newChatBtn');
+    const recentChatsEl = document.getElementById('recentChats');
+    const introMessage = messagesContainer.querySelector('.intro-message');
+
+    // ---------- Chat history (saved in localStorage) ----------
+    const STORE_KEY = 'medibot.chats.v1';
+    const CURRENT_KEY = 'medibot.currentChatId';
+    const MAX_CHATS = 30;
+    const HISTORY_FOR_FOLLOWUPS = 4; // last 2 question/answer pairs
+
+    function newId() {
+        return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    }
+
+    function newChat() {
+        return { id: newId(), title: '', createdAt: Date.now(), updatedAt: Date.now(), messages: [] };
+    }
+
+    function loadChats() {
+        try {
+            const data = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+            return Array.isArray(data) ? data.filter(c => c && c.id && Array.isArray(c.messages) && c.messages.length) : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function saveChats() {
+        chats.sort((a, b) => b.updatedAt - a.updatedAt);
+        chats = chats.slice(0, MAX_CHATS);
+        while (true) {
+            try {
+                localStorage.setItem(STORE_KEY, JSON.stringify(chats));
+                localStorage.setItem(CURRENT_KEY, currentChat.id);
+                return;
+            } catch (_) {
+                // Storage full: drop the oldest chat (never the current one) and retry
+                const oldest = [...chats].reverse().find(c => c.id !== currentChat.id);
+                if (!oldest) return;
+                chats = chats.filter(c => c !== oldest);
+            }
+        }
+    }
+
+    let chats = loadChats();
+    let currentChat = chats.find(c => c.id === localStorage.getItem(CURRENT_KEY)) || newChat();
+
+    function recordMessage(chat, role, content, sources = []) {
+        const now = Date.now();
+        chat.messages.push({ role, content, sources, time: now });
+        if (!chat.title && role === 'user') chat.title = content.length > 48 ? content.slice(0, 48).trim() + '…' : content;
+        chat.updatedAt = now;
+        if (!chats.includes(chat)) chats.unshift(chat);
+        saveChats();
+        renderRecentChats();
+    }
+
+    function historyForRequest(chat) {
+        return chat.messages.slice(-HISTORY_FOR_FOLLOWUPS).map(m => ({ role: m.role, content: m.content }));
+    }
+
+    function formatWhen(ts) {
+        const d = new Date(ts);
+        const today = new Date();
+        if (d.toDateString() === today.toDateString()) {
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+        return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    }
+
+    function renderRecentChats() {
+        if (!chats.length) {
+            recentChatsEl.innerHTML = '<div class="recent-empty">No saved chats yet</div>';
+            return;
+        }
+        recentChatsEl.innerHTML = chats.map(c => `
+            <button type="button" class="recent-chat${c.id === currentChat.id ? ' active' : ''}" data-id="${escapeHtml(c.id)}" title="${escapeHtml(c.title || 'Untitled chat')}">
+                <span class="recent-chat-title">${escapeHtml(c.title || 'Untitled chat')}</span>
+                <span class="recent-chat-meta">${formatWhen(c.updatedAt)} · ${Math.ceil(c.messages.length / 2)} question${c.messages.length > 2 ? 's' : ''}</span>
+            </button>`).join('');
+    }
+
+    function clearMessagesUI() {
+        messagesContainer.innerHTML = '';
+        if (introMessage) messagesContainer.appendChild(introMessage);
+    }
+
+    function showChat(chat) {
+        currentChat = chat;
+        clearMessagesUI();
+        for (const m of chat.messages) {
+            appendMessage(m.role === 'user' ? 'user' : 'bot', m.content, m.sources || [], m.time);
+        }
+        localStorage.setItem(CURRENT_KEY, chat.id);
+        renderRecentChats();
+        if (window.innerWidth <= 900) sidebar.classList.remove('open');
+        scrollToBottom();
+    }
+
+    recentChatsEl.addEventListener('click', (e) => {
+        const item = e.target.closest('.recent-chat');
+        if (!item) return;
+        const chat = chats.find(c => c.id === item.dataset.id);
+        if (chat && chat !== currentChat) showChat(chat);
+    });
+
+    newChatBtn.addEventListener('click', () => {
+        showChat(newChat());
+        userInput.focus();
+    });
 
     // Auto-resize textarea
     userInput.addEventListener('input', () => {
@@ -44,13 +154,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Clear chat
+    // Clear only the current chat; other saved chats stay
     clearChatBtn.addEventListener('click', () => {
-        const introMessage = messagesContainer.querySelector('.intro-message');
-        messagesContainer.innerHTML = '';
-        if (introMessage) {
-            messagesContainer.appendChild(introMessage);
-        }
+        chats = chats.filter(c => c !== currentChat);
+        currentChat = newChat();
+        saveChats();
+        showChat(currentChat);
     });
 
     // Handle form submit
@@ -59,8 +168,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const message = userInput.value.trim();
         if (!message) return;
 
-        // Append user message
+        // History is taken before adding the new question; answers go to the chat the question was asked in
+        const chat = currentChat;
+        const history = historyForRequest(chat);
         appendMessage('user', message);
+        recordMessage(chat, 'user', message);
         userInput.value = '';
         userInput.style.height = 'auto';
         sendBtn.disabled = true;
@@ -74,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch('/stream', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ msg: message })
+                body: JSON.stringify({ msg: message, history })
             });
 
             if (!response.ok || !response.body) {
@@ -85,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             let answerText = '';
+            let answerSources = [];
             let gotError = false;
             let renderQueued = false;
 
@@ -107,11 +220,13 @@ document.addEventListener('DOMContentLoaded', () => {
                         requestAnimationFrame(render);
                     }
                 } else if (event === 'sources') {
-                    if (botMsg) botMsg.setSources(data.sources || []);
+                    answerSources = data.sources || [];
+                    if (botMsg) botMsg.setSources(answerSources);
                 } else if (event === 'done') {
                     if (!botMsg) botMsg = appendMessage('bot', '');
                     answerText = data.answer || answerText;
                     botMsg.text.innerHTML = formatMarkdown(answerText);
+                    recordMessage(chat, 'assistant', answerText, answerSources);
                 } else if (event === 'error') {
                     gotError = true;
                     typingIndicator.classList.remove('active');
@@ -169,11 +284,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (buffer.trim()) dispatch(buffer);
     }
 
-    function appendMessage(sender, text, sources = []) {
+    function appendMessage(sender, text, sources = [], time = null) {
         const msgDiv = document.createElement('div');
         msgDiv.className = `message ${sender}-message`;
 
-        const timeString = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const timeString = time ? formatWhen(time) : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
         let avatarHtml = '';
         let headerHtml = '';
@@ -266,4 +381,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function scrollToBottom() {
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     }
+
+    // Restore the last open chat (or start a fresh one)
+    showChat(currentChat);
 });

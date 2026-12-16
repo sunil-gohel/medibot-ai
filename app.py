@@ -17,7 +17,7 @@ except ImportError:
     from langchain_classic.chains import create_retrieval_chain
 
 from src.helper import download_hugging_face_embeddings
-from src.prompt import system_prompt, NOT_FOUND_MESSAGE
+from src.prompt import system_prompt, condense_question_prompt, NOT_FOUND_MESSAGE
 from src.logger import logger
 from src.exception import MedicalBotException
 
@@ -48,10 +48,15 @@ app = Flask(__name__)
 
 # Global RAG chain container
 rag_chain = None
+# Small LLM call that turns follow-up questions into standalone ones
+condense_llm = None
+
+HISTORY_MESSAGES = 4         # last 2 question/answer pairs are used to understand follow-ups
+HISTORY_CHARS_PER_MESSAGE = 600
 
 
 def init_rag_system():
-    global rag_chain
+    global rag_chain, condense_llm
     logger.info("Initializing Medical RAG System...")
     try:
         logger.info("Loading Hugging Face embeddings...")
@@ -80,6 +85,14 @@ def init_rag_system():
             ("system", system_prompt),
             ("human", "{input}"),
         ])
+
+        condense_llm = ChatGroq(
+            groq_api_key=GROQ_API_KEY,
+            model_name="qwen/qwen3.8-27b",
+            temperature=0,
+            max_tokens=120,
+            max_retries=4
+        )
 
         question_answer_chain = create_stuff_documents_chain(llm, prompt)
         rag_chain = create_retrieval_chain(retriever, question_answer_chain)
@@ -119,6 +132,54 @@ def strip_meta_opener(answer: str) -> str:
     if cleaned and cleaned != answer:
         cleaned = cleaned[0].upper() + cleaned[1:]
     return cleaned or answer
+
+
+def parse_history(raw) -> list:
+    """
+    Validates the chat history sent by the client: a list of {role: 'user'|'assistant', content: str}.
+    Keeps only the last HISTORY_MESSAGES entries, each truncated.
+    """
+    if not isinstance(raw, list):
+        return []
+    history = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str) or not content.strip():
+            continue
+        history.append({"role": role, "content": content.strip()[:HISTORY_CHARS_PER_MESSAGE]})
+    return history[-HISTORY_MESSAGES:]
+
+
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+
+
+def make_standalone_question(question: str, history: list) -> str:
+    """
+    Turns a follow-up like 'uska ilaaj kya hai?' into a standalone question using the recent history.
+    Falls back to the original question if there is no history or the rewrite fails (rate limits included).
+    """
+    if not history or condense_llm is None:
+        return question
+    transcript = "\n".join(
+        f"{'User' if m['role'] == 'user' else 'Assistant'}: {m['content']}" for m in history
+    )
+    try:
+        result = condense_llm.invoke([
+            ("system", condense_question_prompt),
+            ("human", f"Conversation:\n{transcript}\n\nLatest message: {question}\n\nStandalone question:"),
+        ])
+        rewritten = _THINK_BLOCK.sub("", getattr(result, "content", "") or "").strip()
+        rewritten = rewritten.splitlines()[0].strip().strip('"').strip() if rewritten else ""
+        if not rewritten or len(rewritten) > 400:
+            return question
+        logger.info(f"Follow-up rewritten: '{question[:80]}' -> '{rewritten[:120]}'")
+        return rewritten
+    except Exception as e:
+        logger.warning(f"Could not rewrite follow-up question, using it as-is: {e}")
+        return question
 
 
 class StreamCleaner:
@@ -235,8 +296,10 @@ def chat():
     global rag_chain
     start_time = time.time()
 
+    history = []
     if request.is_json:
         user_input = request.json.get("msg", "").strip()
+        history = parse_history(request.json.get("history"))
     else:
         user_input = request.form.get("msg", "").strip()
 
@@ -255,7 +318,8 @@ def chat():
     logger.info(f"Received user query: '{user_input[:80]}...' (length: {len(user_input)})")
 
     try:
-        response = rag_chain.invoke({"input": user_input})
+        question = make_standalone_question(user_input, history)
+        response = rag_chain.invoke({"input": question})
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
         answer = strip_meta_opener(answer)
 
@@ -271,6 +335,7 @@ def chat():
         return jsonify({
             "answer": answer,
             "sources": sources,
+            "standalone_question": question,
             "response_time": elapsed
         })
     except RateLimitError as e:
@@ -296,6 +361,7 @@ def stream_chat():
 
     payload = request.get_json(silent=True) or {}
     user_input = (payload.get("msg") or request.form.get("msg", "")).strip()
+    history = parse_history(payload.get("history"))
     if not user_input:
         return jsonify({"error": "Empty message received."}), 400
 
@@ -312,7 +378,8 @@ def stream_chat():
         cleaner = StreamCleaner()
         context_docs = []
         try:
-            for chunk in rag_chain.stream({"input": user_input}):
+            question = make_standalone_question(user_input, history)
+            for chunk in rag_chain.stream({"input": question}):
                 if "context" in chunk:
                     context_docs = chunk["context"]
                 token = chunk.get("answer")
@@ -334,7 +401,7 @@ def stream_chat():
 
             elapsed = round(time.time() - start_time, 2)
             logger.info(f"Streaming query answered in {elapsed}s.")
-            yield sse("done", {"answer": answer, "response_time": elapsed})
+            yield sse("done", {"answer": answer, "standalone_question": question, "response_time": elapsed})
         except RateLimitError as e:
             logger.warning(f"Groq rate limit hit while streaming: {str(e)}")
             yield sse("error", {"error": "Too many questions in a short time. Please wait a few seconds and try again."})

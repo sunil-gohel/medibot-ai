@@ -10,7 +10,8 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
 - **Groq LLM reasoning**: Fast clinical responses via Groq's inference engine.
 - **Grounded answers**: Responses stick to retrieved context, with automatic medical safety disclaimers.
 - **Source citations**: Shows referenced pages and book excerpts for verification.
-- **Modern web UI**: Dark-mode glassmorphic interface with live status indicator, starter question chips and typing animation.
+- **Follow-up questions**: Understands follow-ups such as "uska ilaaj kya hai?" using the last few messages.
+- **Modern web UI**: Dark-mode interface with streaming answers, saved recent chats, and starter question chips.
 
 ---
 
@@ -134,6 +135,8 @@ Go to `http://127.0.0.1:5003` (or the port set in the `PORT` environment variabl
 | `/` | `GET` | Renders the chat interface. |
 | `/get` | `POST` | RAG endpoint. Accepts JSON `{"msg": "query"}` or form data. Returns `{ "answer": "...", "sources": [...] }`. |
 | `/stream` | `POST` | Streaming RAG endpoint used by the web UI. Accepts JSON `{"msg": "query"}` and responds with Server-Sent Events: `token` `{text}` (repeated), then `sources` `{sources}`, then `done` `{answer, response_time}`; or `error` `{error}` (e.g. Groq rate limit). |
+
+Both `/get` (JSON) and `/stream` accept an optional `history` list of recent messages, e.g. `{"msg": "uska ilaaj kya hai?", "history": [{"role": "user", "content": "What is asthma?"}, {"role": "assistant", "content": "Asthma is..."}]}`. The last 4 messages are used to rewrite a follow-up into a standalone question (returned as `standalone_question`) before searching the book. The web UI keeps chats in the browser's `localStorage`.
 | `/api/status` | `GET` | Health check: status, active index and model. |
 
 ---
