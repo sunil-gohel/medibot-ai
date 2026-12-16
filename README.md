@@ -5,7 +5,7 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
 ## 🌟 Features
 
 - **Document ingestion & chunking**: Splits medical textbooks (`.pdf`) into semantic chunks with LangChain's `PyPDFLoader` and `RecursiveCharacterTextSplitter`.
-- **Dense vector embeddings**: 384-dimensional embeddings from `sentence-transformers/all-MiniLM-L6-v2` (HuggingFace Inference API, or local if `sentence-transformers` is installed).
+- **Dense vector embeddings**: 384-dimensional embeddings from `sentence-transformers/all-MiniLM-L6-v2`, run locally with [fastembed](https://github.com/qdrant/fastembed) (ONNX Runtime, no PyTorch, ~250 MB RAM for the whole app).
 - **Pinecone vector store**: Serverless Pinecone index (`medical-chatbot`) for low-latency cosine similarity search.
 - **Groq LLM reasoning**: Fast clinical responses via Groq's inference engine.
 - **Grounded answers**: Responses stick to retrieved context, with automatic medical safety disclaimers.
@@ -23,7 +23,7 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
             ▼ (LangChain PyPDFLoader)
     [ Document Chunks ]
             │
-            ▼ (sentence-transformers/all-MiniLM-L6-v2)
+            ▼ (all-MiniLM-L6-v2 via fastembed)
    [ 384-dim Dense Vectors ]
             │
             ▼ (store_index.py)
@@ -54,7 +54,10 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
 ├── app.py                    # Flask app & RAG query API
 ├── store_index.py            # Builds the Pinecone index and ingests vectors
 ├── test_rag.py               # End-to-end RAG check
-├── requirements.txt
+├── requirements.txt          # Runtime dependencies (fastembed, no PyTorch)
+├── requirements-local.txt    # Optional: adds sentence-transformers (PyTorch)
+├── gunicorn.conf.py          # Production server settings (Render free tier)
+├── render.yaml               # Render Blueprint
 ├── setup.py
 └── LICENSE                   # MPL-2.0
 ```
@@ -81,25 +84,20 @@ Create a `.env` file in the project root:
 ```env
 PINECONE_API_KEY="your-pinecone-api-key"
 GROQ_API_KEY="your-groq-api-key"
-HUGGINGFACEHUB_API_TOKEN="your-huggingface-token"
 ```
 - Pinecone: [app.pinecone.io](https://app.pinecone.io)
 - Groq: [console.groq.com](https://console.groq.com)
-- HuggingFace: [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) (needed unless you install `sentence-transformers` for local embeddings)
 
-### 4. (Optional) Local embeddings — no HuggingFace token needed
-To generate embeddings on your own machine instead of the HuggingFace Inference API (free, no API credits), install `sentence-transformers`:
-```bash
-pip install sentence-transformers
-# or install everything at once:
-pip install -r requirements-local.txt
-```
-When `sentence-transformers` is installed, the app uses local embeddings automatically and `HUGGINGFACEHUB_API_TOKEN` is not required. Note that it pulls in PyTorch (~1 GB), so skip it on small servers such as Render's 512 MB free tier.
+No HuggingFace token is needed: embeddings run locally with fastembed. The model (~90 MB) is downloaded once into `.fastembed_cache/` on first use.
 
-To force the HuggingFace Inference API even when `sentence-transformers` is installed, add this to `.env`:
-```env
-EMBEDDINGS_MODE=api
-```
+### 4. (Optional) Other embedding backends
+fastembed, sentence-transformers and the HuggingFace Inference API all produce the same vectors for this model, so any of them works with the same Pinecone index. Pick one with `EMBEDDINGS_MODE` in `.env`:
+
+| `EMBEDDINGS_MODE` | Backend | Needs |
+| :--- | :--- | :--- |
+| `fastembed` (default) | ONNX Runtime | nothing extra |
+| `local` | sentence-transformers (PyTorch, ~1 GB) | `pip install -r requirements-local.txt` |
+| `api` | HuggingFace Inference API | `HUGGINGFACEHUB_API_TOKEN` and API credits |
 
 ---
 
@@ -118,13 +116,33 @@ python store_index.py --max-pages 0 --start-page 50
 ```
 > Each run adds new vectors, so re-running over pages that are already indexed creates duplicates.
 
-### Step 2: Start the Flask app
+### Step 2: Start the app
 ```bash
+# Development server
 python app.py
+
+# Production-style (same as Render): one worker, threads for streaming
+PORT=5003 gunicorn app:app -c gunicorn.conf.py
 ```
 
 ### Step 3: Open the chatbot
 Go to `http://127.0.0.1:5003` (or the port set in the `PORT` environment variable).
+
+---
+
+## ☁️ Deploy on Render (free tier)
+
+The repo includes `render.yaml` (a Render Blueprint) and `gunicorn.conf.py`, tuned for Render's free plan (512 MB RAM):
+
+- **Embeddings**: fastembed instead of PyTorch. The whole app measured ~250 MB at peak while streaming answers.
+- **Server**: `gunicorn app:app -c gunicorn.conf.py`. One worker, so the model loads once, plus 4 threads so a streaming answer does not block other requests. Timeout is 120 s.
+- **Build**: installs `requirements.txt` and downloads the embedding model during the build, so it isn't downloaded on every start.
+- **Python**: 3.11 (`PYTHON_VERSION` in `render.yaml`, and `.python-version`).
+- **Health check**: `/api/status`.
+
+Set `PINECONE_API_KEY` and `GROQ_API_KEY` in the service's **Environment** settings on Render. Never commit them. The Pinecone index must already be filled (run `store_index.py` locally once).
+
+> Free Render services sleep after ~15 minutes without traffic, so the first request after that can take up to a minute.
 
 ---
 

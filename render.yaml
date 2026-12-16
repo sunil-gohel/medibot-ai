@@ -1,0 +1,27 @@
+# Render Blueprint: free web service for MediBot AI.
+# API keys are NOT stored here: Render asks for them when you create the Blueprint
+# (sync: false), or you add them under the service's Environment tab.
+services:
+  - type: web
+    name: medibot-ai
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    autoDeploy: true
+    # Install dependencies, then download the embedding model into .fastembed_cache/
+    # so the app does not download it on every start.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python -c "from src.helper import download_hugging_face_embeddings as d; d()"
+    startCommand: gunicorn app:app -c gunicorn.conf.py
+    healthCheckPath: /api/status
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: EMBEDDINGS_MODE
+        value: fastembed
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

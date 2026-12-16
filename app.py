@@ -17,7 +17,7 @@ except ImportError:
     from langchain_classic.chains import create_retrieval_chain
 
 from src.helper import download_hugging_face_embeddings
-from src.prompt import system_prompt, condense_question_prompt, NOT_FOUND_MESSAGE
+from src.prompt import system_prompt, condense_question_prompt, NOT_FOUND_MESSAGE, CLARIFY_MESSAGE
 from src.logger import logger
 from src.exception import MedicalBotException
 
@@ -110,8 +110,12 @@ except Exception as e:
 
 
 _META_OPENER = re.compile(
-    r"^\s*(?:based on|according to|from)\s+(?:the\s+)?(?:provided|given|available|reference)\b[^:\n]*?[,:]\s*"
-    r"(?:here\s+is[^:\n]*:\s*)?",
+    # "Based on the provided medical knowledge, (here is ...:)"
+    r"^\s*(?:(?:based on|according to|from)\s+(?:the\s+)?(?:provided|given|available|reference)\b[^:\n]*?[,:]\s*"
+    r"(?:here\s+is[^:\n]*:\s*)?"
+    # "Here is the ... guidance for burns based on the provided medical information:"
+    r"|here(?:'s|\s+is|\s+are)\b[^:\n]*?\b(?:based on|according to|from)\s+(?:the\s+)?"
+    r"(?:provided|given|available|reference)\b[^:\n]*:\s*)",
     re.IGNORECASE,
 )
 
@@ -192,7 +196,7 @@ class StreamCleaner:
       the last HOLDBACK characters so a phrase split across tokens is still caught.
     """
     HOLDBACK = 80  # longer than any phrase _META_REFERENCE can match
-    OPENER_WORDS = ("based", "according", "from")
+    OPENER_WORDS = ("based", "according", "from", "here")
 
     def __init__(self):
         self.started = False   # opener check finished
@@ -251,6 +255,16 @@ class StreamCleaner:
 
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def is_uncited_answer(answer: str) -> bool:
+    """
+    True for answers that must not show citations: 'not in the book' refusals and clarification questions.
+    The retrieved pages are unrelated to those answers.
+    """
+    text = answer.lower()
+    markers = (NOT_FOUND_MESSAGE, CLARIFY_MESSAGE.split("?")[0])
+    return any(m.rstrip(".?").lower() in text for m in markers)
 
 
 def extract_sources(docs, excerpt_len=220):
@@ -323,8 +337,8 @@ def chat():
         answer = response.get("answer", "I could not locate sufficient medical literature to answer this inquiry.")
         answer = strip_meta_opener(answer)
 
-        # No citations when the answer isn't in the book: the retrieved pages are unrelated.
-        if NOT_FOUND_MESSAGE.rstrip(".").lower() in answer.lower():
+        # No citations for refusals or clarification questions: the retrieved pages are unrelated.
+        if is_uncited_answer(answer):
             sources = []
         else:
             sources = extract_sources(response.get("context", []))
@@ -392,8 +406,8 @@ def stream_chat():
                 yield sse("token", {"text": tail})
 
             answer = cleaner.sent.strip() or NOT_FOUND_MESSAGE
-            # Same rule as /get: no citations when the answer isn't in the book.
-            if NOT_FOUND_MESSAGE.rstrip(".").lower() in answer.lower():
+            # Same rule as /get: no citations for refusals or clarification questions.
+            if is_uncited_answer(answer):
                 sources = []
             else:
                 sources = extract_sources(context_docs)

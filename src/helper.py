@@ -1,5 +1,7 @@
 import os
 import sys
+import importlib.util
+from langchain_core.embeddings import Embeddings
 from langchain_community.document_loaders import PyPDFLoader, DirectoryLoader
 try:
     from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -57,57 +59,78 @@ def text_split(extracted_data, chunk_size: int = 500, chunk_overlap: int = 50):
         raise MedicalBotException(e, sys)
 
 
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FASTEMBED_CACHE_DIR = os.getenv("FASTEMBED_CACHE_DIR", os.path.join(PROJECT_ROOT, ".fastembed_cache"))
+
+
+class FastEmbedEmbeddings(Embeddings):
+    """
+    LangChain embeddings backed by fastembed (ONNX Runtime, no PyTorch).
+    Gives the same vectors as sentence-transformers for all-MiniLM-L6-v2 at a fraction of the memory.
+    """
+
+    def __init__(self, model_name: str, cache_dir: str = FASTEMBED_CACHE_DIR, threads: int = None):
+        from fastembed import TextEmbedding
+        self.model = TextEmbedding(model_name=model_name, cache_dir=cache_dir, threads=threads)
+
+    def embed_documents(self, texts):
+        return [vector.tolist() for vector in self.model.embed(list(texts), batch_size=64)]
+
+    def embed_query(self, text):
+        return next(iter(self.model.embed([text]))).tolist()
+
+
 def download_hugging_face_embeddings(model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
     """
-    Initializes embeddings for 384-dimensional dense vectors.
-    If HUGGINGFACEHUB_API_TOKEN or HF_TOKEN is configured in the environment,
-    uses Hugging Face Inference API (zero local RAM overhead, ideal for Render free tier 512MB).
-    Otherwise, falls back to local HuggingFaceEmbeddings if PyTorch / sentence-transformers is installed.
+    Initializes 384-dimensional embeddings for sentence-transformers/all-MiniLM-L6-v2.
+
+    Order (override with EMBEDDINGS_MODE=fastembed|local|api):
+      1. fastembed (default, in requirements.txt): ONNX Runtime, low memory, fits Render's 512 MB free tier.
+      2. sentence-transformers (optional, requirements-local.txt): PyTorch, ~1 GB.
+      3. Hugging Face Inference API: needs HUGGINGFACEHUB_API_TOKEN and API credits.
+    All three produce matching vectors, so the existing Pinecone index works with any of them.
     """
+    mode = os.getenv("EMBEDDINGS_MODE", "").strip().lower()
     hf_token = os.getenv("HUGGINGFACEHUB_API_TOKEN") or os.getenv("HF_TOKEN")
+    has = lambda module: importlib.util.find_spec(module) is not None
 
-    # Prefer local embeddings when sentence-transformers is installed (free, no API credits).
-    # Set EMBEDDINGS_MODE=api to force the Hugging Face Inference API instead.
-    try:
-        import importlib.util
-        local_available = importlib.util.find_spec("sentence_transformers") is not None
-    except Exception:
-        local_available = False
-    if local_available and os.getenv("EMBEDDINGS_MODE", "").lower() != "api":
-        hf_token = None
+    if mode in ("", "fastembed") and has("fastembed"):
+        logger.info(f"Loading fastembed (ONNX) embeddings for '{model_name}' from cache '{FASTEMBED_CACHE_DIR}'...")
+        try:
+            threads = int(os.getenv("EMBED_THREADS", "0")) or None
+            embeddings = FastEmbedEmbeddings(model_name, threads=threads)
+            logger.info("fastembed embeddings ready.")
+            return embeddings
+        except Exception as e:
+            logger.error(f"Failed to load fastembed model '{model_name}': {str(e)}")
+            raise MedicalBotException(e, sys)
 
-    if hf_token:
-        logger.info(f"Using Hugging Face Inference Endpoint for '{model_name}' (low memory mode).")
+    if mode in ("", "local") and has("sentence_transformers"):
+        logger.info(f"Loading local sentence-transformers embeddings for '{model_name}'...")
+        try:
+            from langchain_huggingface import HuggingFaceEmbeddings
+            embeddings = HuggingFaceEmbeddings(model_name=model_name, model_kwargs={"device": "cpu"})
+            logger.info(f"Local embedding model '{model_name}' successfully loaded.")
+            return embeddings
+        except Exception as e:
+            logger.error(f"Failed to load local embedding model '{model_name}': {str(e)}")
+            raise MedicalBotException(e, sys)
+
+    if mode in ("", "api") and hf_token:
+        logger.info(f"Using Hugging Face Inference API for '{model_name}'.")
         try:
             from langchain_huggingface import HuggingFaceEndpointEmbeddings
-            embeddings = HuggingFaceEndpointEmbeddings(
-                model=model_name,
-                huggingfacehub_api_token=hf_token
-            )
+            embeddings = HuggingFaceEndpointEmbeddings(model=model_name, huggingfacehub_api_token=hf_token)
             logger.info("HuggingFace Endpoint embeddings initialized successfully.")
             return embeddings
         except Exception as e:
             logger.error(f"Failed to initialize Hugging Face Endpoint embeddings: {str(e)}")
             raise MedicalBotException(e, sys)
 
-    logger.info(f"HUGGINGFACEHUB_API_TOKEN not detected. Attempting local Hugging Face embeddings for '{model_name}'...")
-    try:
-        try:
-            from langchain_huggingface import HuggingFaceEmbeddings
-        except ImportError:
-            from langchain_community.embeddings import HuggingFaceEmbeddings
-
-        embeddings = HuggingFaceEmbeddings(
-            model_name=model_name,
-            model_kwargs={"device": "cpu"}
-        )
-        logger.info(f"Local embedding model '{model_name}' successfully loaded.")
-        return embeddings
-    except Exception as e:
-        err_msg = (
-            f"Failed to load local embedding model '{model_name}': {str(e)}. "
-            "If deploying to Render (512MB RAM limit), set the HUGGINGFACEHUB_API_TOKEN environment variable "
-            "in the Render dashboard to use the cloud inference API instead of local PyTorch."
-        )
-        logger.error(err_msg)
-        raise MedicalBotException(err_msg, sys)
+    err_msg = (
+        f"No embedding backend available for EMBEDDINGS_MODE='{mode or 'auto'}'. "
+        "Install fastembed (pip install -r requirements.txt), or sentence-transformers, "
+        "or set HUGGINGFACEHUB_API_TOKEN to use the Hugging Face Inference API."
+    )
+    logger.error(err_msg)
+    raise MedicalBotException(err_msg, sys)

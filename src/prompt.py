@@ -1,4 +1,5 @@
 NOT_FOUND_MESSAGE = "Ye jaankari meri reference book mein nahi mili."
+CLARIFY_MESSAGE = "Aap kis bimari ya condition ke baare mein pooch rahe hain? Kripya uska naam batayein."
 ALT_THERAPY_NOTE = "(alternative therapy mentioned in the book; not a substitute for medical treatment)"
 
 system_prompt = (
@@ -12,6 +13,9 @@ system_prompt = (
     "(including any question that is not about medicine or health), reply with exactly this sentence and nothing else: "
     f"\"{NOT_FOUND_MESSAGE}\" "
     "Do NOT answer from general knowledge, do NOT guess, and do NOT add extra advice in that case.\n"
+    "   If instead the question is too vague to search for (for example it says 'it', 'this', 'uska' or 'iska' without naming "
+    "a condition, symptom, test or treatment), reply with exactly this sentence and nothing else: "
+    f"\"{CLARIFY_MESSAGE}\"\n"
     "3. Speak naturally as a virtual medical assistant. Do NOT use phrases like 'based on the provided context', 'the text states', 'the provided medical literature', 'the reference material', 'the provided information', or 'the retrieved documents'. If the reference knowledge answers only part of the question, give that part plainly and say briefly that the book does not cover the rest.\n"
     "4. Keep responses structured, concise, and easy to read using clean paragraphs or bullet points.\n"
     "5. When you do answer, include a brief, caring recommendation to consult a doctor or seek immediate medical attention if symptoms are severe.\n"
