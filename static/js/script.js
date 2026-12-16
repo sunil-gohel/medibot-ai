@@ -69,32 +69,105 @@ document.addEventListener('DOMContentLoaded', () => {
         typingIndicator.classList.add('active');
         scrollToBottom();
 
+        let botMsg = null;
         try {
-            const response = await fetch('/get', {
+            const response = await fetch('/stream', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ msg: message })
             });
 
-            const data = await response.json();
+            if (!response.ok || !response.body) {
+                let errorText = 'Failed to receive answer from medical assistant.';
+                try { errorText = (await response.json()).error || errorText; } catch (_) {}
+                appendMessage('bot', `⚠️ Error: ${errorText}`);
+                return;
+            }
 
-            if (response.ok && data.answer) {
-                appendMessage('bot', data.answer, data.sources || []);
-            } else {
-                appendMessage('bot', `⚠️ Error: ${data.error || 'Failed to receive answer from medical assistant.'}`);
+            let answerText = '';
+            let gotError = false;
+            let renderQueued = false;
+
+            const render = () => {
+                renderQueued = false;
+                botMsg.text.innerHTML = formatMarkdown(answerText, true);
+                scrollToBottom();
+            };
+
+            await readSSE(response.body, (event, data) => {
+                if (event === 'token') {
+                    if (!botMsg) {
+                        typingIndicator.classList.remove('active');
+                        botMsg = appendMessage('bot', '');
+                        botMsg.text.classList.add('streaming');
+                    }
+                    answerText += data.text || '';
+                    if (!renderQueued) {
+                        renderQueued = true;
+                        requestAnimationFrame(render);
+                    }
+                } else if (event === 'sources') {
+                    if (botMsg) botMsg.setSources(data.sources || []);
+                } else if (event === 'done') {
+                    if (!botMsg) botMsg = appendMessage('bot', '');
+                    answerText = data.answer || answerText;
+                    botMsg.text.innerHTML = formatMarkdown(answerText);
+                } else if (event === 'error') {
+                    gotError = true;
+                    typingIndicator.classList.remove('active');
+                    if (botMsg && answerText) {
+                        botMsg.text.innerHTML = formatMarkdown(answerText) + `\n\n⚠️ ${escapeHtml(data.error || 'Error')}`;
+                    } else {
+                        if (botMsg) botMsg.el.remove();
+                        botMsg = appendMessage('bot', `⚠️ Error: ${data.error || 'Failed to receive answer from medical assistant.'}`);
+                    }
+                }
+            });
+
+            if (!botMsg && !gotError) {
+                appendMessage('bot', '⚠️ Error: The answer stream ended unexpectedly. Please try again.');
             }
         } catch (err) {
             appendMessage('bot', '⚠️ Connection error. Please verify the server is running.');
             console.error(err);
         } finally {
+            if (botMsg) botMsg.text.classList.remove('streaming');
             typingIndicator.classList.remove('active');
             sendBtn.disabled = false;
             scrollToBottom();
             userInput.focus();
         }
     });
+
+    // Reads a Server-Sent Events stream from a fetch() body and calls onEvent(event, data) per message.
+    async function readSSE(body, onEvent) {
+        const reader = body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        const dispatch = (block) => {
+            let event = 'message';
+            const dataLines = [];
+            for (const line of block.split('\n')) {
+                if (line.startsWith('event:')) event = line.slice(6).trim();
+                else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+            }
+            if (!dataLines.length) return;
+            let data;
+            try { data = JSON.parse(dataLines.join('\n')); } catch (_) { return; }
+            onEvent(event, data);
+        };
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+            let idx;
+            while ((idx = buffer.indexOf('\n\n')) !== -1) {
+                dispatch(buffer.slice(0, idx));
+                buffer = buffer.slice(idx + 2);
+            }
+        }
+        if (buffer.trim()) dispatch(buffer);
+    }
 
     function appendMessage(sender, text, sources = []) {
         const msgDiv = document.createElement('div');
@@ -137,6 +210,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
         messagesContainer.appendChild(msgDiv);
         scrollToBottom();
+
+        const contentDiv = msgDiv.querySelector('.msg-content');
+        return {
+            el: msgDiv,
+            text: msgDiv.querySelector('.msg-text'),
+            setSources(list) {
+                const old = contentDiv.querySelector('.sources-box');
+                if (old) old.remove();
+                contentDiv.insertAdjacentHTML('beforeend', renderSources(list));
+            }
+        };
     }
 
     function renderSources(sources) {
@@ -154,14 +238,19 @@ document.addEventListener('DOMContentLoaded', () => {
             </details>`;
     }
 
-    function formatMarkdown(text) {
-        let clean = escapeHtml(text);
+    function formatMarkdown(text, streaming = false) {
+        let src = text;
+        // While streaming, close an unfinished **bold** so it renders instead of showing raw asterisks
+        if (streaming && (src.match(/\*\*/g) || []).length % 2 === 1) src += '**';
+        let clean = escapeHtml(src);
+        // Headings (#, ##, ###) -> bold line
+        clean = clean.replace(/^#{1,6}\s+(.*)$/gm, '<strong>$1</strong>');
         // Bold **text**
-        clean = clean.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        // Italic *text*
-        clean = clean.replace(/\*(.*?)\*/g, '<em>$1</em>');
-        // Bullet points
-        clean = clean.replace(/^[\*\-]\s+(.*)$/gm, '• $1');
+        clean = clean.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+        // Bullet points (also indented ones): "* item" / "- item"
+        clean = clean.replace(/^(\s*)[\*\-]\s+/gm, '$1• ');
+        // Italic *text* (not touching bullets or bold)
+        clean = clean.replace(/(^|[^*\w])\*([^\s*][^*\n]*?)\*(?![*\w])/g, '$1<em>$2</em>');
         return clean;
     }
 

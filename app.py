@@ -1,8 +1,9 @@
 import os
 import re
 import sys
+import json
 import time
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, Response, stream_with_context
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from groq import RateLimitError
@@ -120,6 +121,77 @@ def strip_meta_opener(answer: str) -> str:
     return cleaned or answer
 
 
+class StreamCleaner:
+    """
+    Applies the same cleanup as strip_meta_opener() to a token stream.
+
+    - A leading 'Based on the provided ...,' opener is buffered and removed before anything is sent.
+      Buffering only happens when the answer starts with a word that can begin such an opener.
+    - 'the provided reference material' -> 'the book' is applied to a sliding window, holding back
+      the last HOLDBACK characters so a phrase split across tokens is still caught.
+    """
+    HOLDBACK = 80  # longer than any phrase _META_REFERENCE can match
+    OPENER_WORDS = ("based", "according", "from")
+
+    def __init__(self):
+        self.started = False   # opener check finished
+        self.pending = ""      # text received but not yet sent
+        self.sent = ""         # text already sent to the client
+
+    @staticmethod
+    def _to_book(match):
+        return "The book" if match.group(0)[0] == "T" else "the book"
+
+    def _opener_possible(self, text):
+        head = text.lstrip().lower()
+        return any(w.startswith(head) or head.startswith(w) for w in self.OPENER_WORDS) if head else True
+
+    def _check_opener(self, final):
+        """Returns True once the opener question is settled (and removes the opener if present)."""
+        if not final and self._opener_possible(self.pending) and "\n" not in self.pending and len(self.pending) < 300:
+            return False  # may still be an opener: wait for more text
+        m = _META_OPENER.match(self.pending)
+        if m:
+            rest = self.pending[m.end():]
+            if not rest.strip():
+                if not final and len(self.pending) < 300:
+                    return False  # only the opener so far: wait for the real content
+                return True  # answer is nothing but an opener: keep it, like strip_meta_opener()
+            self.pending = rest[0].upper() + rest[1:]
+        return True
+
+    def _emit(self, final):
+        cut = len(self.pending) if final else len(self.pending) - self.HOLDBACK
+        if cut <= 0:
+            return ""
+        # Never split a phrase that _META_REFERENCE would replace.
+        for m in _META_REFERENCE.finditer(self.pending):
+            if m.start() < cut < m.end():
+                cut = m.start()
+        head, self.pending = self.pending[:cut], self.pending[cut:]
+        out = _META_REFERENCE.sub(self._to_book, head)
+        self.sent += out
+        return out
+
+    def feed(self, token: str) -> str:
+        self.pending += token
+        if not self.started:
+            if not self._check_opener(final=False):
+                return ""
+            self.started = True
+        return self._emit(final=False)
+
+    def flush(self) -> str:
+        if not self.started:
+            self._check_opener(final=True)
+            self.started = True
+        return self._emit(final=True)
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
 def extract_sources(docs, excerpt_len=220):
     """
     Converts retrieved documents into citation entries: one per page, in retrieval order.
@@ -210,6 +282,72 @@ def chat():
         logger.error(f"Error during RAG inference after {elapsed}s: {str(e)}")
         exc = MedicalBotException(e, sys)
         return jsonify({"error": "An error occurred while searching the reference book. Please try again."}), 500
+
+
+@app.route("/stream", methods=["POST"])
+def stream_chat():
+    """
+    Streams the answer as Server-Sent Events.
+    Events: 'token' {text}, then 'sources' {sources}, then 'done' {answer, response_time};
+    or 'error' {error} if something fails.
+    """
+    global rag_chain
+    start_time = time.time()
+
+    payload = request.get_json(silent=True) or {}
+    user_input = (payload.get("msg") or request.form.get("msg", "")).strip()
+    if not user_input:
+        return jsonify({"error": "Empty message received."}), 400
+
+    if rag_chain is None:
+        try:
+            init_rag_system()
+        except Exception as e:
+            logger.error(f"RAG initialization failed: {e}")
+            return jsonify({"error": "Medical assistant is currently initializing. Please try again shortly."}), 503
+
+    logger.info(f"Received streaming query: '{user_input[:80]}...' (length: {len(user_input)})")
+
+    def generate():
+        cleaner = StreamCleaner()
+        context_docs = []
+        try:
+            for chunk in rag_chain.stream({"input": user_input}):
+                if "context" in chunk:
+                    context_docs = chunk["context"]
+                token = chunk.get("answer")
+                if token:
+                    out = cleaner.feed(token)
+                    if out:
+                        yield sse("token", {"text": out})
+            tail = cleaner.flush()
+            if tail:
+                yield sse("token", {"text": tail})
+
+            answer = cleaner.sent.strip() or NOT_FOUND_MESSAGE
+            # Same rule as /get: no citations when the answer isn't in the book.
+            if NOT_FOUND_MESSAGE.rstrip(".").lower() in answer.lower():
+                sources = []
+            else:
+                sources = extract_sources(context_docs)
+            yield sse("sources", {"sources": sources})
+
+            elapsed = round(time.time() - start_time, 2)
+            logger.info(f"Streaming query answered in {elapsed}s.")
+            yield sse("done", {"answer": answer, "response_time": elapsed})
+        except RateLimitError as e:
+            logger.warning(f"Groq rate limit hit while streaming: {str(e)}")
+            yield sse("error", {"error": "Too many questions in a short time. Please wait a few seconds and try again."})
+        except Exception as e:
+            logger.error(f"Error during streaming RAG inference: {str(e)}")
+            MedicalBotException(e, sys)
+            yield sse("error", {"error": "An error occurred while searching the reference book. Please try again."})
+
+    return Response(
+        stream_with_context(generate()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.route("/api/status", methods=["GET"])

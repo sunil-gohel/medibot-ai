@@ -133,6 +133,7 @@ Go to `http://127.0.0.1:5003` (or the port set in the `PORT` environment variabl
 | :--- | :--- | :--- |
 | `/` | `GET` | Renders the chat interface. |
 | `/get` | `POST` | RAG endpoint. Accepts JSON `{"msg": "query"}` or form data. Returns `{ "answer": "...", "sources": [...] }`. |
+| `/stream` | `POST` | Streaming RAG endpoint used by the web UI. Accepts JSON `{"msg": "query"}` and responds with Server-Sent Events: `token` `{text}` (repeated), then `sources` `{sources}`, then `done` `{answer, response_time}`; or `error` `{error}` (e.g. Groq rate limit). |
 | `/api/status` | `GET` | Health check: status, active index and model. |
 
 ---
