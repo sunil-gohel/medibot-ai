@@ -103,7 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         localStorage.setItem(CURRENT_KEY, chat.id);
         renderRecentChats();
-        if (window.innerWidth <= 900) sidebar.classList.remove('open');
+        setSidebarOpen(false);
         scrollToBottom();
     }
 
@@ -133,12 +133,46 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Mobile sidebar toggle
+    // Mobile sidebar: slide-in drawer that closes on backdrop tap or Escape
+    const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+
+    function setSidebarOpen(open) {
+        sidebar.classList.toggle('open', open);
+        if (sidebarBackdrop) {
+            sidebarBackdrop.hidden = false;
+            sidebarBackdrop.classList.toggle('visible', open);
+        }
+        if (mobileToggleBtn) {
+            mobileToggleBtn.setAttribute('aria-expanded', String(open));
+            mobileToggleBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+        }
+    }
+
     if (mobileToggleBtn) {
         mobileToggleBtn.addEventListener('click', () => {
-            sidebar.classList.toggle('open');
+            setSidebarOpen(!sidebar.classList.contains('open'));
         });
     }
+    if (sidebarBackdrop) {
+        sidebarBackdrop.addEventListener('click', () => setSidebarOpen(false));
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && sidebar.classList.contains('open')) setSidebarOpen(false);
+    });
+    window.matchMedia('(min-width: 901px)').addEventListener('change', (e) => {
+        if (e.matches) setSidebarOpen(false);
+    });
+
+    // Keep the input visible above the on-screen keyboard (iOS doesn't resize the layout viewport)
+    if (window.visualViewport) {
+        const syncAppHeight = () => {
+            document.documentElement.style.setProperty('--app-height', `${window.visualViewport.height}px`);
+            window.scrollTo(0, 0);
+        };
+        window.visualViewport.addEventListener('resize', syncAppHeight);
+        syncAppHeight();
+    }
+    userInput.addEventListener('focus', () => setTimeout(scrollToBottom, 300));
 
     // Quick prompt chips
     promptChips.forEach(chip => {
@@ -146,9 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const query = chip.getAttribute('data-query');
             if (query) {
                 userInput.value = query;
-                if (window.innerWidth <= 900) {
-                    sidebar.classList.remove('open');
-                }
+                setSidebarOpen(false);
                 chatForm.dispatchEvent(new Event('submit'));
             }
         });

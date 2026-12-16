@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <title>MediBot AI - Medical Knowledge Assistant</title>
     <meta name="description" content="Medical RAG chatbot that answers from the Gale Encyclopedia of Medicine, Vol. 1 (A–B), with page citations.">
     <!-- Google Fonts -->
@@ -100,31 +100,42 @@
                 </div>
             </div>
         </aside>
+        <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
 
         <!-- Main Chat Area -->
         <main class="chat-wrapper">
             <!-- Top Navigation Bar -->
             <header class="chat-header">
                 <div class="header-left">
-                    <button class="mobile-toggle-btn" id="mobileToggleBtn" aria-label="Toggle Menu">
+                    <button class="mobile-toggle-btn" id="mobileToggleBtn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div class="header-titles">
-                        <h1>Medical Knowledge Assistant</h1>
+                        <h1><span class="title-full">Medical Knowledge Assistant</span><span class="title-short">MediBot AI</span></h1>
                         <p>Answers from a medical reference book, with page citations</p>
                     </div>
                 </div>
                 <div class="header-right">
                     <div class="header-status-group">
-                        <div class="source-indicator">
-                            <i class="fa-solid fa-book-medical"></i> Source: Gale Encyclopedia of Medicine, Vol. 1 (A–B)
+                        <div class="source-indicator" title="Source: Gale Encyclopedia of Medicine, Vol. 1 (A–B)">
+                            <i class="fa-solid fa-book-medical"></i>
+                            <span class="src-full">Source: Gale Encyclopedia of Medicine, Vol. 1 (A–B)</span>
+                            <span class="src-short">Vol. 1 (A–B)</span>
                         </div>
                         <div class="emergency-badge">
-                            <i class="fa-solid fa-triangle-exclamation"></i> Emergency: <span>112 / Ambulance 108</span>
+                            <i class="fa-solid fa-triangle-exclamation"></i> Emergency: <span><a href="tel:112">112</a> / Ambulance <a href="tel:108">108</a></span>
                         </div>
                     </div>
                 </div>
             </header>
+
+            <!-- Emergency strip (small screens only) -->
+            <div class="emergency-strip" role="note">
+                <a class="emergency-strip-main" href="tel:112">
+                    <i class="fa-solid fa-phone"></i> Emergency? Call <strong>112</strong>
+                </a>
+                <a class="emergency-strip-alt" href="tel:108">Ambulance <strong>108</strong></a>
+            </div>
 
             <!-- Chat Message Feed -->
             <section class="messages-container" id="messagesContainer">
