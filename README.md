@@ -1,0 +1,144 @@
+# MediBot AI — Medical RAG Chatbot
+
+An intelligent medical assistant web app built with **Flask**, **LangChain**, **HuggingFace Embeddings**, **Pinecone** and **Groq LLM**. It uses **Retrieval-Augmented Generation (RAG)** to answer clinical questions grounded in medical textbook content, with transparent source citations.
+
+## 🌟 Features
+
+- **Document ingestion & chunking**: Splits medical textbooks (`.pdf`) into semantic chunks with LangChain's `PyPDFLoader` and `RecursiveCharacterTextSplitter`.
+- **Dense vector embeddings**: 384-dimensional embeddings from `sentence-transformers/all-MiniLM-L6-v2` (HuggingFace Inference API, or local if `sentence-transformers` is installed).
+- **Pinecone vector store**: Serverless Pinecone index (`medical-chatbot`) for low-latency cosine similarity search.
+- **Groq LLM reasoning**: Fast clinical responses via Groq's inference engine.
+- **Grounded answers**: Responses stick to retrieved context, with automatic medical safety disclaimers.
+- **Source citations**: Shows referenced pages and book excerpts for verification.
+- **Modern web UI**: Dark-mode glassmorphic interface with live status indicator, starter question chips and typing animation.
+
+---
+
+## 🏛️ Architecture
+
+```
+[ dataset/Medical_book.pdf ]
+            │
+            ▼ (LangChain PyPDFLoader)
+    [ Document Chunks ]
+            │
+            ▼ (sentence-transformers/all-MiniLM-L6-v2)
+   [ 384-dim Dense Vectors ]
+            │
+            ▼ (store_index.py)
+   [ Pinecone Vector Store ] (Index: medical-chatbot)
+            │
+            ▲ (Cosine Similarity Search)
+            │
+[ User Query via Flask UI ] ──► [ LangChain Retrieval Chain ] ──► [ Groq LLM ] ──► [ Answer + Citations ]
+```
+
+---
+
+## 📁 Project Structure
+
+```
+.
+├── dataset/
+│   └── Medical_book.pdf      # Medical reference textbook
+├── src/
+│   ├── __init__.py
+│   ├── logger.py             # Rotating logging setup (writes to logs/)
+│   ├── exception.py          # Custom exception with traceback details
+│   ├── helper.py             # PDF loader, text splitter, embeddings
+│   └── prompt.py             # Clinical prompt template with safety rules
+├── static/                   # CSS and JS for the chat UI
+├── templates/
+│   └── chat.html             # Chat interface
+├── app.py                    # Flask app & RAG query API
+├── store_index.py            # Builds the Pinecone index and ingests vectors
+├── test_rag.py               # End-to-end RAG check
+├── requirements.txt
+├── setup.py
+└── LICENSE                   # MPL-2.0
+```
+
+---
+
+## ⚙️ Setup
+
+### 1. Clone
+```bash
+git clone https://github.com/sunil-gohel/medibot-ai.git
+cd medibot-ai
+```
+
+### 2. Create a virtual environment & install dependencies
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 3. Configure environment variables
+Create a `.env` file in the project root:
+```env
+PINECONE_API_KEY="your-pinecone-api-key"
+GROQ_API_KEY="your-groq-api-key"
+HUGGINGFACEHUB_API_TOKEN="your-huggingface-token"
+```
+- Pinecone: [app.pinecone.io](https://app.pinecone.io)
+- Groq: [console.groq.com](https://console.groq.com)
+- HuggingFace: [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) (needed unless you install `sentence-transformers` for local embeddings)
+
+---
+
+## 🚀 Run
+
+### Step 1: Ingest data into Pinecone
+```bash
+# First 50 pages (quick test)
+python store_index.py --max-pages 50
+
+# All pages
+python store_index.py --max-pages 0
+```
+
+### Step 2: Start the Flask app
+```bash
+python app.py
+```
+
+### Step 3: Open the chatbot
+Go to `http://127.0.0.1:5003` (or the port set in the `PORT` environment variable).
+
+---
+
+## 🔌 API Endpoints
+
+| Endpoint | Method | Description |
+| :--- | :--- | :--- |
+| `/` | `GET` | Renders the chat interface. |
+| `/get` | `POST` | RAG endpoint. Accepts JSON `{"msg": "query"}` or form data. Returns `{ "answer": "...", "sources": [...] }`. |
+| `/api/status` | `GET` | Health check: status, active index and model. |
+
+---
+
+## 📋 Tech Stack
+
+- **Framework**: Flask 3.x
+- **LLM orchestration**: LangChain, LangChain-Groq, LangChain-Pinecone
+- **LLM**: Groq
+- **Embeddings**: `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions)
+- **Vector database**: Pinecone (serverless)
+- **PDF extraction**: `pypdf`
+- **Frontend**: HTML5, CSS3, vanilla JavaScript
+
+---
+
+## ⚠️ Medical Disclaimer
+
+*This application is for educational, informational and research purposes only. It is not professional medical advice, diagnosis or treatment. Always consult a qualified physician or healthcare provider with any medical questions or emergencies.*
+
+## 📄 License
+
+Mozilla Public License 2.0 — see [LICENSE](LICENSE).
+
+## 🙏 Acknowledgements
+
+Based on PhysicianBot-Ai by Avani Solanki (MPL-2.0)
