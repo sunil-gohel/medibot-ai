@@ -3,7 +3,7 @@ import re
 import sys
 import json
 import time
-from flask import Flask, render_template, jsonify, request, Response, stream_with_context
+from flask import Flask, render_template, jsonify, request, Response, stream_with_context, send_from_directory
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from groq import RateLimitError
@@ -255,6 +255,12 @@ class StreamCleaner:
 
 def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+@app.route("/favicon.ico")
+def favicon():
+    """Serves the icon at the default path browsers request when a page declares none."""
+    return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/vnd.microsoft.icon", max_age=86400)
 
 
 @app.route("/")
