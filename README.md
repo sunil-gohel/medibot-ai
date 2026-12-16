@@ -1,6 +1,6 @@
 # MediBot AI — Medical RAG Chatbot
 
-**Live Demo: https://medibot-ai-txif.onrender.com**
+**Live Demo: https://sunil-medibot.onrender.com**
 
 > Hosted on Render's free tier, which sleeps when idle. The first visit after a while can take ~50 seconds to wake up; after that it responds normally.
 

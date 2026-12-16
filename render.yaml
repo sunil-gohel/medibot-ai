@@ -3,7 +3,7 @@
 # (sync: false), or you add them under the service's Environment tab.
 services:
   - type: web
-    name: medibot-ai
+    name: sunil-medibot
     runtime: python
     plan: free
     region: singapore
