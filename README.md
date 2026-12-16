@@ -4,6 +4,8 @@
 
 > Hosted on Render's free tier, which sleeps when idle. The first visit after a while can take ~50 seconds to wake up; after that it responds normally.
 
+![MediBot answering a question about anemia, streaming the answer word by word](docs/demo.gif)
+
 An intelligent medical assistant web app built with **Flask**, **LangChain**, **HuggingFace Embeddings**, **Pinecone** and **Groq LLM**. It uses **Retrieval-Augmented Generation (RAG)** to answer clinical questions grounded in medical textbook content.
 
 ## 🌟 Features
@@ -15,6 +17,18 @@ An intelligent medical assistant web app built with **Flask**, **LangChain**, **
 - **Grounded answers**: Responses stick to retrieved context, with automatic medical safety disclaimers.
 - **Follow-up questions**: Understands follow-ups such as "uska ilaaj kya hai?" using the last few messages.
 - **Modern web UI**: Dark-mode interface with streaming answers, saved recent chats, and starter question chips.
+
+---
+
+## 📸 Screenshots
+
+| Desktop | Mobile |
+| :---: | :---: |
+| <img src="docs/screenshots/desktop-answer.png" alt="Desktop: full answer about asthma" width="560"><br>Full answer to "What is asthma and how is it treated?" | <img src="docs/screenshots/mobile-answer.png" alt="Mobile: burns answer with emergency strip" width="220"><br>Burns quick inquiry on a phone, with the emergency call strip |
+
+| Welcome screen | Out-of-scope question |
+| :---: | :---: |
+| <img src="docs/screenshots/desktop-home.png" alt="Desktop: welcome screen and sidebar" width="400"><br>Book details, recent chats and quick inquiries | <img src="docs/screenshots/refuse.png" alt="Desktop: refusal for a question outside the book" width="400"><br>Questions outside the book are refused instead of guessed |
 
 ---
 
